@@ -98,6 +98,7 @@ fn test_coord_index_roundtrip() {
 struct Board {
     pieces: Vec<u64>,
     attacks: Vec<u64>,
+    lim: i64,
 }
 
 impl Board {
@@ -105,6 +106,7 @@ impl Board {
         Board {
             pieces: Vec::new(),
             attacks: Vec::new(),
+            lim: 0,
         }
     }
 
@@ -112,6 +114,11 @@ impl Board {
         if idx >= vec.len() {
             vec.resize((idx + 1) * 2, 0);
         }
+    }
+
+    fn update_lim(&mut self, pos: i64) {
+        let (x, y) = index_to_coord(pos);
+        self.lim = self.lim.max(x.abs()).max(y.abs());
     }
 }
 
@@ -127,12 +134,13 @@ fn place_next_piece(player: &mut Player, board: &mut Board) {
         Board::ensure_len(&mut board.pieces, pos);
         Board::ensure_len(&mut board.attacks, pos);
 
-        if (board.pieces[pos] != 0) || (board.attacks[pos] & player.player_id != 0) {
+        if (board.pieces[pos] != 0) || (board.attacks[pos] & !player.player_id != 0) {
             player.position += 1;
             continue;
         }
 
         board.pieces[pos] = player.player_id;
+        board.update_lim(player.position);
 
         let (ax, ay) = index_to_coord(player.position);
         for &(mx, my) in &player.movement {
@@ -146,8 +154,10 @@ fn place_next_piece(player: &mut Player, board: &mut Board) {
 }
 
 fn main() {
-    let num_players = 4;
-    let mut players: Vec<Player> = (0..num_players)
+    const NUM_PLAYERS: usize = 4;
+    const TURNS: u64 = 100_000;
+
+    let mut players: Vec<Player> = (0..NUM_PLAYERS)
         .map(|i| Player {
             movement: knight_style_movement(&[(1, 2)]),
             player_id: 1u64 << i,
@@ -155,7 +165,7 @@ fn main() {
         })
         .collect();
 
-    let colors = generate_colors(num_players);
+    let colors = generate_colors(NUM_PLAYERS);
     let mut color_map: HashMap<u64, (u8, u8, u8)> = HashMap::new();
     color_map.insert(0, (255, 255, 255));
     for (i, &color) in colors.iter().enumerate() {
@@ -164,20 +174,16 @@ fn main() {
 
     let mut board = Board::new();
 
-    let turns = 1_000_000u64;
-    let bar = ProgressBar::new(turns);
-    let mut lim: i64 = 0;
-    for _ in 0..turns {
+    let bar = ProgressBar::new(TURNS);
+    for _ in 0..TURNS {
         for player in &mut players {
             place_next_piece(player, &mut board);
-            let (x, y) = index_to_coord(player.position);
-            lim = lim.max(x.abs()).max(y.abs());
         }
         bar.inc(1);
     }
     bar.finish();
 
-    lim += 1;
+    let lim = board.lim + 1;
 
     let size = (2 * lim + 1) as u32;
     let mut img = RgbImage::from_pixel(
