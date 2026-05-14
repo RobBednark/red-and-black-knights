@@ -1,13 +1,23 @@
 [package]
-name = "rust"
+name = "red-and-black-knights"
 version = "0.1.0"
 edition = "2024"
+
+[[bin]]
+name = "gui"
+path = "src/gui.rs"
+
+[[bin]]
+name = "cli"
+path = "src/cli.rs"
 
 [dependencies]
 eframe = "0.31"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { version = "4", features = ["derive"] }
+indicatif = "0.17"
 rfd = "0.15"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
