@@ -4,12 +4,18 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-glow = "0.14"
-open = "5"
-glutin = "0.32"
-glutin-winit = "0.5"
-imgui = "0.12"
-imgui-glow-renderer = "0.13"
-imgui-winit-support = "0.13"
-raw-window-handle = "0.6"
-winit = "0.30"
+eframe = "0.31"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = "0.15"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "HtmlCanvasElement", "HtmlAnchorElement", "Document", "Element", "Window",
+    "Blob", "BlobPropertyBag", "Url",
+] }
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
