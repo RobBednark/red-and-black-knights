@@ -792,6 +792,10 @@ impl eframe::App for App {
                 ui.label("Drag to pan, scroll to zoom.");
                 ui.label("Reset Camera: Return to the default view.");
                 ui.label("Save Image: Export the current board as a PNG.");
+                ui.add_space(8.0);
+
+                ui.separator();
+                ui.label(format!("Build: {} ({})", env!("BUILD_TIMESTAMP"), env!("GIT_COMMIT")));
             });
 
         // Central panel with board
