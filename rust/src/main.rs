@@ -154,8 +154,8 @@ fn place_next_piece(player: &mut Player, board: &mut Board) {
 }
 
 fn main() {
-    const NUM_PLAYERS: usize = 4;
-    const TURNS: u64 = 100_000;
+    const NUM_PLAYERS: usize = 2;
+    const TURNS: u64 = 1_000_000;
 
     let mut players: Vec<Player> = (0..NUM_PLAYERS)
         .map(|i| Player {
@@ -165,7 +165,16 @@ fn main() {
         })
         .collect();
 
-    let colors = generate_colors(NUM_PLAYERS);
+    // let colors: Vec<(u8, u8, u8)> = generate_colors(NUM_PLAYERS);
+    let colors: Vec<(u8, u8, u8)> = vec![
+        (0, 0, 0),
+        (255, 0, 0),
+        (0, 255, 0),
+        (0, 0, 255),
+        (255, 255, 0),
+        (255, 0, 255),
+        (0, 255, 255),
+    ];
     let mut color_map: HashMap<u64, (u8, u8, u8)> = HashMap::new();
     color_map.insert(0, (255, 255, 255));
     for (i, &color) in colors.iter().enumerate() {
@@ -196,6 +205,7 @@ fn main() {
         if player_id == 0 {
             continue;
         }
+
         let (x, y) = index_to_coord(idx as i64);
         let px = (x + lim) as u32;
         let py = (lim - y) as u32;
