@@ -51,6 +51,7 @@ fn main() {
         .map(|i| Player {
             movement: knight_style_movement(&[moves[i]]),
             player_id: 1u64 << i,
+            ignored_threats: 1u64 << i,
             position: 0,
         })
         .collect();

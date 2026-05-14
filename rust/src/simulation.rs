@@ -115,6 +115,7 @@ impl Board {
 pub struct Player {
     pub movement: HashSet<(i64, i64)>,
     pub player_id: u64,
+    pub ignored_threats: u64,
     pub position: i64,
 }
 
@@ -124,7 +125,7 @@ pub fn place_next_piece(player: &mut Player, board: &mut Board) {
         Board::ensure_len(&mut board.pieces, pos);
         Board::ensure_len(&mut board.attacks, pos);
 
-        if (board.pieces[pos] != 0) || (board.attacks[pos] & !player.player_id != 0) {
+        if (board.pieces[pos] != 0) || (board.attacks[pos] & !player.ignored_threats != 0) {
             player.position += 1;
             continue;
         }

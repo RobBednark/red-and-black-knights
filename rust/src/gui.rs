@@ -24,6 +24,7 @@ struct SimConfig {
     num_players: usize,
     movements: Vec<(i64, i64)>,
     colors: Vec<(u8, u8, u8)>,
+    ignored_threats: Vec<u64>,
 }
 
 #[derive(Clone)]
@@ -87,6 +88,7 @@ impl SimState {
             let num_players = cfg.num_players;
             let movements = cfg.movements.clone();
             let player_colors = cfg.colors.clone();
+            let ignored_threats = cfg.ignored_threats.clone();
             drop(cfg);
 
             self.board = Some(Board::new());
@@ -94,6 +96,7 @@ impl SimState {
                 .map(|i| Player {
                     movement: knight_style_movement(&[movements[i]]),
                     player_id: 1u64 << i,
+                    ignored_threats: ignored_threats.get(i).copied().unwrap_or(1u64 << i),
                     position: 0,
                 })
                 .collect();
@@ -117,7 +120,7 @@ impl SimState {
 
     fn tick_batch(&mut self, ctrl: &SimControl) {
         let tps = ctrl.target_tps.load(Ordering::Relaxed).max(1) as f64;
-        let batch_size = (tps / 60.0).ceil().max(1.0) as usize;
+        let batch_size = (tps / 60.0).ceil().max(1.0).min(10000.0) as usize;
         let b = self.board.as_mut().unwrap();
 
         self.new_pieces.clear();
@@ -291,11 +294,13 @@ struct App {
     ui_num_players: i32,
     ui_moves: Vec<[i32; 2]>,
     ui_colors: Vec<[f32; 3]>,
+    ui_ignored_threats: Vec<Vec<bool>>,
     following: Option<usize>,
     ui_steps_power: i32,
     sim_started: bool,
     warning_accepted: bool,
     reset_confirm: bool,
+    show_help: bool,
     fps: f32,
 }
 
@@ -339,6 +344,7 @@ impl App {
                 num_players: 2,
                 movements: vec![(1, 2); 2],
                 colors: (0..2).map(|i| DEFAULT_COLORS[i % DEFAULT_COLORS.len()]).collect(),
+                ignored_threats: (0..2).map(|i| 1u64 << i).collect(),
             })),
         };
 
@@ -357,11 +363,13 @@ impl App {
             ui_num_players: 2,
             ui_moves: vec![[1, 2]; 2],
             ui_colors: (0..2).map(default_color).collect(),
+            ui_ignored_threats: (0..2).map(|i| (0..2).map(|j| i == j).collect()).collect(),
             following: None,
             ui_steps_power: 2,
             sim_started: false,
             warning_accepted: false,
             reset_confirm: false,
+            show_help: false,
             fps: 0.0,
         }
     }
@@ -425,13 +433,20 @@ impl eframe::App for App {
                 self.ctrl.step_once.store(false, Ordering::Relaxed);
             } else if self.ctrl.running.load(Ordering::Relaxed) {
                 let tps = self.ctrl.target_tps.load(Ordering::Relaxed).max(1) as f64;
-                self.turn_accumulator += dt as f64 * tps;
-                while self.turn_accumulator >= 1.0 {
+                if tps as u32 == u32::MAX {
                     self.sim_state.tick_batch(&self.ctrl);
-                    self.turn_accumulator -= 1.0;
-                    if self.ctrl.reset.load(Ordering::Relaxed) {
-                        self.turn_accumulator = 0.0;
-                        break;
+                } else {
+                    self.turn_accumulator += dt as f64 * tps;
+                    self.turn_accumulator = self.turn_accumulator.min(tps.max(1.0));
+                    let mut ticks = 0u32;
+                    while self.turn_accumulator >= 1.0 && ticks < 100 {
+                        self.sim_state.tick_batch(&self.ctrl);
+                        self.turn_accumulator -= 1.0;
+                        ticks += 1;
+                        if self.ctrl.reset.load(Ordering::Relaxed) {
+                            self.turn_accumulator = 0.0;
+                            break;
+                        }
                     }
                 }
             }
@@ -523,12 +538,18 @@ impl eframe::App for App {
                             any_clicked = true;
                         }
                     } else if ui.button("Start").clicked() {
+                        let n = self.ui_num_players as usize;
                         let mut cfg = self.ctrl.config.lock().unwrap();
-                        cfg.num_players = self.ui_num_players as usize;
+                        cfg.num_players = n;
                         cfg.movements = self.ui_moves.iter().map(|m| (m[0] as i64, m[1] as i64)).collect();
                         cfg.colors = self.ui_colors.iter()
                             .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
                             .collect();
+                        cfg.ignored_threats = (0..n).map(|i| {
+                            self.ui_ignored_threats.get(i).map_or(1u64 << i, |row| {
+                                row.iter().enumerate().filter(|&(_, &v)| v).fold(0u64, |acc, (j, _)| acc | (1u64 << j))
+                            })
+                        }).collect();
                         drop(cfg);
                         self.ctrl.reset.store(true, Ordering::Release);
                         self.ctrl.running.store(true, Ordering::Relaxed);
@@ -538,12 +559,18 @@ impl eframe::App for App {
 
                     if ui.button("Step").clicked() {
                         if !self.sim_started {
+                            let n = self.ui_num_players as usize;
                             let mut cfg = self.ctrl.config.lock().unwrap();
-                            cfg.num_players = self.ui_num_players as usize;
+                            cfg.num_players = n;
                             cfg.movements = self.ui_moves.iter().map(|m| (m[0] as i64, m[1] as i64)).collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
                                 .collect();
+                            cfg.ignored_threats = (0..n).map(|i| {
+                                self.ui_ignored_threats.get(i).map_or(1u64 << i, |row| {
+                                    row.iter().enumerate().filter(|&(_, &v)| v).fold(0u64, |acc, (j, _)| acc | (1u64 << j))
+                                })
+                            }).collect();
                             drop(cfg);
                             self.ctrl.reset.store(true, Ordering::Release);
                             self.sim_started = true;
@@ -563,6 +590,12 @@ impl eframe::App for App {
                             self.reset_confirm = true;
                         }
                     }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Help").clicked() {
+                            self.show_help = !self.show_help;
+                        }
+                    });
                 });
 
                 // --- Turns & Speed ---
@@ -608,7 +641,6 @@ impl eframe::App for App {
                             self.ui_num_players += 1;
                         }
                     });
-                    ui.label("X and Y define the knight-style move shape (e.g. 1,2 = chess knight, 2,2 = alfil/elephant).");
                 });
                 let n = self.ui_num_players as usize;
                 self.ui_moves.resize(n, [1, 2]);
@@ -616,6 +648,14 @@ impl eframe::App for App {
                     self.ui_colors.push(default_color(self.ui_colors.len()));
                 }
                 self.ui_colors.truncate(n);
+                while self.ui_ignored_threats.len() < n {
+                    let i = self.ui_ignored_threats.len();
+                    self.ui_ignored_threats.push((0..n).map(|j| i == j).collect());
+                }
+                self.ui_ignored_threats.truncate(n);
+                for row in &mut self.ui_ignored_threats {
+                    row.resize(n, false);
+                }
                 let positions = self.ctrl.shared.lock().unwrap().positions.clone();
                 for i in 0..n {
                     ui.push_id(i, |ui| {
@@ -649,6 +689,32 @@ impl eframe::App for App {
                         });
                     });
                 }
+
+                egui::CollapsingHeader::new("Ignored threats").default_open(false).show(ui, |ui| {
+                    ui.add_enabled_ui(!self.sim_started, |ui| {
+                        if ui.small_button("Reset to defaults").clicked() {
+                            for i in 0..n {
+                                for j in 0..n {
+                                    self.ui_ignored_threats[i][j] = i == j;
+                                }
+                            }
+                        }
+                        egui::Grid::new("threats_matrix").min_col_width(0.0).spacing(egui::vec2(6.0, 2.0)).show(ui, |ui| {
+                            ui.label("");
+                            for j in 0..n {
+                                ui.label(format!("P{}", j + 1));
+                            }
+                            ui.end_row();
+                            for i in 0..n {
+                                ui.label(format!("P{} ignores", i + 1));
+                                for j in 0..n {
+                                    ui.checkbox(&mut self.ui_ignored_threats[i][j], "");
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    });
+                });
 
                 ui.separator();
 
@@ -687,6 +753,46 @@ impl eframe::App for App {
         if any_clicked {
             self.reset_confirm = false;
         }
+
+        // Help window
+        egui::Window::new("Help")
+            .open(&mut self.show_help)
+            .resizable(true)
+            .default_size(egui::vec2(400.0, 300.0))
+            .show(ctx, |ui| {
+                ui.heading("Red & Black Knights");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.label("Inspired by ");
+                    if ui.small_button("this Numberphile video").clicked() {
+                        ctx.open_url(egui::OpenUrl::new_tab("https://www.youtube.com/watch?v=UiX4CFIiegM"));
+                    }
+                    ui.label(". ");
+                });
+                ui.label("This simulator places non-attacking pieces on an infinite board using a spiral coordinate system. Each player takes turns placing a piece on the first available square (in spiral order) that isn't attacked by any non-ignored player.");
+                ui.add_space(8.0);
+
+                ui.heading("Controls");
+                ui.label("Start/Pause/Play: Begin, pause, or resume the simulation.");
+                ui.label("Step: Advance the simulation by one turn.");
+                ui.label("Reset: Stop and clear the board (click twice to confirm).");
+                ui.add_space(8.0);
+
+                ui.heading("Players");
+                ui.label("Each player has a color and a movement shape defined by X and Y.");
+                ui.label("X and Y define the knight-style move (e.g. 1,2 = chess knight, 1,3 = camel, 2,2 = alfil/elephant).");
+                ui.label("Follow: Lock the camera to track a player's latest piece.");
+                ui.add_space(8.0);
+
+                ui.heading("Ignored Threats");
+                ui.label("By default, each player ignores only its own attacks. The threat matrix lets you configure which players' attacks each player ignores when placing pieces.");
+                ui.add_space(8.0);
+
+                ui.heading("Camera");
+                ui.label("Drag to pan, scroll to zoom.");
+                ui.label("Reset Camera: Return to the default view.");
+                ui.label("Save Image: Export the current board as a PNG.");
+            });
 
         // Central panel with board
         egui::CentralPanel::default()
