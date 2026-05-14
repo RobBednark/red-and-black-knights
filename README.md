@@ -17,6 +17,9 @@ cargo run --bin cli -- --help
 
 # WebAssembly (requires trunk: cargo install trunk)
 trunk serve
+
+# WebAssembly for deployment under a subpath (e.g. jonahsussman.net/projects/red-and-black-knights/)
+trunk build --release --public-url /projects/red-and-black-knights/
 ```
 
 ## GUI
