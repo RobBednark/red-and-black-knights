@@ -22,7 +22,7 @@ struct SharedState {
 
 struct SimConfig {
     num_players: usize,
-    movements: Vec<(i64, i64)>,
+    movements: Vec<Vec<(i64, i64)>>,
     colors: Vec<(u8, u8, u8)>,
     ignored_threats: Vec<u64>,
 }
@@ -94,7 +94,7 @@ impl SimState {
             self.board = Some(Board::new());
             self.players = (0..num_players)
                 .map(|i| Player {
-                    movement: knight_style_movement(&[movements[i]]),
+                    movement: compound_movement(&movements[i]),
                     player_id: 1u64 << i,
                     ignored_threats: ignored_threats.get(i).copied().unwrap_or(1u64 << i),
                     position: 0,
@@ -292,7 +292,8 @@ struct App {
     offset: egui::Vec2,
     did_drag: bool,
     ui_num_players: i32,
-    ui_moves: Vec<[i32; 2]>,
+    ui_move_texts: Vec<String>,
+    ui_move_zoom: Vec<f32>,
     ui_colors: Vec<[f32; 3]>,
     ui_ignored_threats: Vec<Vec<bool>>,
     following: Option<usize>,
@@ -342,7 +343,7 @@ impl App {
             target_tps: Arc::new(AtomicU32::new(10)),
             config: Arc::new(Mutex::new(SimConfig {
                 num_players: 2,
-                movements: vec![(1, 2); 2],
+                movements: vec![vec![(1, 2)]; 2],
                 colors: (0..2).map(|i| DEFAULT_COLORS[i % DEFAULT_COLORS.len()]).collect(),
                 ignored_threats: (0..2).map(|i| 1u64 << i).collect(),
             })),
@@ -361,7 +362,8 @@ impl App {
             offset: egui::Vec2::ZERO,
             did_drag: false,
             ui_num_players: 2,
-            ui_moves: vec![[1, 2]; 2],
+            ui_move_texts: vec!["1,2".to_string(); 2],
+            ui_move_zoom: vec![8.0; 2],
             ui_colors: (0..2).map(default_color).collect(),
             ui_ignored_threats: (0..2).map(|i| (0..2).map(|j| i == j).collect()).collect(),
             following: None,
@@ -525,6 +527,11 @@ impl eframe::App for App {
         egui::Window::new("Controls")
             .default_size(egui::vec2(400.0, 400.0))
             .show(ctx, |ui| {
+                let n = self.ui_num_players as usize;
+                let all_valid = (0..n).all(|i| {
+                    self.ui_move_texts.get(i).map(|t| parse_compound_move(t).is_ok()).unwrap_or(false)
+                });
+
                 // --- Playback ---
                 ui.horizontal(|ui| {
                     if self.sim_started {
@@ -537,32 +544,36 @@ impl eframe::App for App {
                             self.ctrl.running.store(true, Ordering::Relaxed);
                             any_clicked = true;
                         }
-                    } else if ui.button("Start").clicked() {
-                        let n = self.ui_num_players as usize;
-                        let mut cfg = self.ctrl.config.lock().unwrap();
-                        cfg.num_players = n;
-                        cfg.movements = self.ui_moves.iter().map(|m| (m[0] as i64, m[1] as i64)).collect();
-                        cfg.colors = self.ui_colors.iter()
-                            .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
-                            .collect();
-                        cfg.ignored_threats = (0..n).map(|i| {
-                            self.ui_ignored_threats.get(i).map_or(1u64 << i, |row| {
-                                row.iter().enumerate().filter(|&(_, &v)| v).fold(0u64, |acc, (j, _)| acc | (1u64 << j))
-                            })
-                        }).collect();
-                        drop(cfg);
-                        self.ctrl.reset.store(true, Ordering::Release);
-                        self.ctrl.running.store(true, Ordering::Relaxed);
-                        self.sim_started = true;
-                        any_clicked = true;
-                    }
-
-                    if ui.button("Step").clicked() {
-                        if !self.sim_started {
-                            let n = self.ui_num_players as usize;
+                    } else {
+                        if ui.add_enabled(all_valid, egui::Button::new("Start")).clicked() {
                             let mut cfg = self.ctrl.config.lock().unwrap();
                             cfg.num_players = n;
-                            cfg.movements = self.ui_moves.iter().map(|m| (m[0] as i64, m[1] as i64)).collect();
+                            cfg.movements = self.ui_move_texts.iter()
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(1, 2)]))
+                                .collect();
+                            cfg.colors = self.ui_colors.iter()
+                                .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
+                                .collect();
+                            cfg.ignored_threats = (0..n).map(|i| {
+                                self.ui_ignored_threats.get(i).map_or(1u64 << i, |row| {
+                                    row.iter().enumerate().filter(|&(_, &v)| v).fold(0u64, |acc, (j, _)| acc | (1u64 << j))
+                                })
+                            }).collect();
+                            drop(cfg);
+                            self.ctrl.reset.store(true, Ordering::Release);
+                            self.ctrl.running.store(true, Ordering::Relaxed);
+                            self.sim_started = true;
+                            any_clicked = true;
+                        }
+                    }
+
+                    if ui.add_enabled(self.sim_started || all_valid, egui::Button::new("Step")).clicked() {
+                        if !self.sim_started {
+                            let mut cfg = self.ctrl.config.lock().unwrap();
+                            cfg.num_players = n;
+                            cfg.movements = self.ui_move_texts.iter()
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(1, 2)]))
+                                .collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
                                 .collect();
@@ -642,8 +653,8 @@ impl eframe::App for App {
                         }
                     });
                 });
-                let n = self.ui_num_players as usize;
-                self.ui_moves.resize(n, [1, 2]);
+                self.ui_move_texts.resize(n, "1,2".to_string());
+                self.ui_move_zoom.resize(n, 8.0);
                 while self.ui_colors.len() < n {
                     self.ui_colors.push(default_color(self.ui_colors.len()));
                 }
@@ -659,12 +670,25 @@ impl eframe::App for App {
                 let positions = self.ctrl.shared.lock().unwrap().positions.clone();
                 for i in 0..n {
                     ui.push_id(i, |ui| {
+                        let parse_result = parse_compound_move(&self.ui_move_texts[i]);
+                        let has_error = parse_result.is_err();
+
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(!self.sim_started, |ui| {
                                 ui.color_edit_button_rgb(&mut self.ui_colors[i]);
                                 ui.label(format!("P{}", i + 1));
-                                ui.add(egui::DragValue::new(&mut self.ui_moves[i][0]).prefix("x: ").speed(0.1));
-                                ui.add(egui::DragValue::new(&mut self.ui_moves[i][1]).prefix("y: ").speed(0.1));
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut self.ui_move_texts[i])
+                                        .desired_width(120.0)
+                                );
+                                if has_error {
+                                    ui.painter().rect_stroke(
+                                        resp.rect,
+                                        2.0,
+                                        egui::Stroke::new(2.0, egui::Color32::RED),
+                                        egui::StrokeKind::Outside,
+                                    );
+                                }
                             });
 
                             let is_following = self.following == Some(i);
@@ -687,6 +711,82 @@ impl eframe::App for App {
                                 ui.label(format!("({}, {})", px, py));
                             }
                         });
+
+                        if let Err(ref err) = parse_result {
+                            ui.colored_label(egui::Color32::from_rgb(255, 100, 100), err);
+                        }
+
+                        // Attack pattern preview
+                        let movement = match parse_result {
+                            Ok(ref sub_moves) => compound_movement(sub_moves),
+                            Err(_) => std::collections::HashSet::new(),
+                        };
+                        let zoom = self.ui_move_zoom[i];
+                        let preview_size = 120.0f32;
+                        let (preview_rect, _preview_resp) = ui.allocate_exact_size(
+                            egui::vec2(preview_size, preview_size),
+                            egui::Sense::hover(),
+                        );
+
+                        let preview_hovered = ui.input(|inp| {
+                            inp.pointer.hover_pos()
+                                .map(|p| preview_rect.contains(p))
+                                .unwrap_or(false)
+                        });
+                        if preview_hovered {
+                            let scroll = ui.input(|inp| inp.raw_scroll_delta.y);
+                            if scroll != 0.0 {
+                                self.ui_move_zoom[i] = (zoom * 1.1f32.powf(scroll / 50.0)).clamp(2.0, 40.0);
+                            }
+                        }
+
+                        let painter = ui.painter_at(preview_rect);
+                        painter.rect_filled(preview_rect, 0.0, egui::Color32::from_rgb(30, 30, 30));
+                        painter.rect_stroke(
+                            preview_rect,
+                            0.0,
+                            egui::Stroke::new(1.0, egui::Color32::from_rgb(70, 70, 70)),
+                            egui::StrokeKind::Outside,
+                        );
+
+                        let center = preview_rect.center();
+                        let grid_color = egui::Color32::from_rgb(55, 55, 55);
+                        let half = preview_size / 2.0;
+                        let start_gx = -(half / zoom).ceil() as i32;
+                        let end_gx = (half / zoom).ceil() as i32;
+                        for gx in start_gx..=end_gx {
+                            let sx = center.x + gx as f32 * zoom;
+                            painter.line_segment(
+                                [egui::pos2(sx, preview_rect.top()), egui::pos2(sx, preview_rect.bottom())],
+                                egui::Stroke::new(1.0, grid_color),
+                            );
+                        }
+                        for gy in start_gx..=end_gx {
+                            let sy = center.y + gy as f32 * zoom;
+                            painter.line_segment(
+                                [egui::pos2(preview_rect.left(), sy), egui::pos2(preview_rect.right(), sy)],
+                                egui::Stroke::new(1.0, grid_color),
+                            );
+                        }
+
+                        let player_color = {
+                            let c = &self.ui_colors[i];
+                            egui::Color32::from_rgb(
+                                (c[0] * 255.0) as u8,
+                                (c[1] * 255.0) as u8,
+                                (c[2] * 255.0) as u8,
+                            )
+                        };
+                        let dot_radius = (zoom * 0.35).clamp(1.5, 8.0);
+                        for &(dx, dy) in &movement {
+                            let sx = center.x + dx as f32 * zoom;
+                            let sy = center.y - dy as f32 * zoom;
+                            let dot_pos = egui::pos2(sx, sy);
+                            if preview_rect.contains(dot_pos) {
+                                painter.circle_filled(dot_pos, dot_radius, player_color);
+                            }
+                        }
+                        painter.circle_filled(center, dot_radius * 1.3, egui::Color32::WHITE);
                     });
                 }
 
@@ -779,8 +879,10 @@ impl eframe::App for App {
                 ui.add_space(8.0);
 
                 ui.heading("Players");
-                ui.label("Each player has a color and a movement shape defined by X and Y.");
-                ui.label("X and Y define the knight-style move (e.g. 1,2 = chess knight, 1,3 = camel, 2,2 = alfil/elephant).");
+                ui.label("Each player has a color and a compound move formula.");
+                ui.label("A single sub-move like '1,2' is a chess knight; '1,3' is a camel; '2,2' is an alfil.");
+                ui.label("Chain sub-moves with '+' for compound moves: '2,1+3,3' attacks all squares reachable by first a (2,1) then a (3,3) step (with 8-fold symmetry applied to each).");
+                ui.label("Scroll the wheel over a player's preview grid to zoom in or out.");
                 ui.label("Follow: Lock the camera to track a player's latest piece.");
                 ui.add_space(8.0);
 

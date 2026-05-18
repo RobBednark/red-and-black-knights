@@ -13,6 +13,54 @@ pub fn knight_style_movement(xs: &[(i64, i64)]) -> HashSet<(i64, i64)> {
     result
 }
 
+pub fn parse_compound_move(s: &str) -> Result<Vec<(i64, i64)>, String> {
+    let parts: Vec<&str> = s.split('+').collect();
+    let mut moves = Vec::new();
+    for part in &parts {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let pair: Vec<&str> = trimmed.split(',').collect();
+        if pair.len() != 2 {
+            return Err(format!("'{}' should be 'x,y'", trimmed));
+        }
+        let x = pair[0].trim().parse::<i64>()
+            .map_err(|_| format!("'{}' is not a valid integer", pair[0].trim()))?;
+        let y = pair[1].trim().parse::<i64>()
+            .map_err(|_| format!("'{}' is not a valid integer", pair[1].trim()))?;
+        moves.push((x, y));
+    }
+    if moves.is_empty() {
+        return Err("At least one sub-move required (e.g. '1,2')".to_string());
+    }
+    Ok(moves)
+}
+
+pub fn compound_movement(sub_moves: &[(i64, i64)]) -> HashSet<(i64, i64)> {
+    if sub_moves.is_empty() {
+        return HashSet::new();
+    }
+    let expand_one = |(a, b): (i64, i64)| -> HashSet<(i64, i64)> {
+        let mut s = HashSet::new();
+        for &s1 in &[1i64, -1] {
+            for &s2 in &[1i64, -1] {
+                s.insert((s1 * a, s2 * b));
+                s.insert((s1 * b, s2 * a));
+            }
+        }
+        s
+    };
+    let mut result = expand_one(sub_moves[0]);
+    for &mv in &sub_moves[1..] {
+        let next = expand_one(mv);
+        result = result.iter()
+            .flat_map(|&(x1, y1)| next.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
+            .collect();
+    }
+    result
+}
+
 pub fn oklch_to_rgb(l: f64, c: f64, h_deg: f64) -> (u8, u8, u8) {
     let h = h_deg.to_radians();
     let a = c * h.cos();

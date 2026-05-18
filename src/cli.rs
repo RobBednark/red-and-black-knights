@@ -17,39 +17,29 @@ struct Args {
     #[arg(short, long, default_value_t = 2)]
     players: usize,
 
-    /// Movement shape as x,y (e.g. 1,2 for chess knight). Can be specified multiple times.
-    #[arg(short = 'm', long = "move", value_parser = parse_move)]
-    moves: Vec<(i64, i64)>,
+    /// Movement shape, e.g. "1,2" or "2,1+3,3" for compound. Can be specified multiple times for different players.
+    #[arg(short = 'm', long = "move", value_parser = parse_compound_move)]
+    moves: Vec<Vec<(i64, i64)>>,
 
     /// Output file path
     #[arg(short, long, default_value = "output.png")]
     output: String,
 }
 
-fn parse_move(s: &str) -> Result<(i64, i64), String> {
-    let parts: Vec<&str> = s.split(',').collect();
-    if parts.len() != 2 {
-        return Err("expected format: x,y".to_string());
-    }
-    let x = parts[0].trim().parse::<i64>().map_err(|e| e.to_string())?;
-    let y = parts[1].trim().parse::<i64>().map_err(|e| e.to_string())?;
-    Ok((x, y))
-}
-
 fn main() {
     let args = Args::parse();
 
-    let moves: Vec<(i64, i64)> = if args.moves.is_empty() {
-        vec![(1, 2); args.players]
+    let moves: Vec<Vec<(i64, i64)>> = if args.moves.is_empty() {
+        vec![vec![(1, 2)]; args.players]
     } else {
         (0..args.players)
-            .map(|i| args.moves[i.min(args.moves.len() - 1)])
+            .map(|i| args.moves[i.min(args.moves.len() - 1)].clone())
             .collect()
     };
 
     let mut players: Vec<Player> = (0..args.players)
         .map(|i| Player {
-            movement: knight_style_movement(&[moves[i]]),
+            movement: compound_movement(&moves[i]),
             player_id: 1u64 << i,
             ignored_threats: 1u64 << i,
             position: 0,
