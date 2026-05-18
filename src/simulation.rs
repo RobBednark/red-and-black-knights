@@ -1,5 +1,11 @@
 use std::collections::HashSet;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TermOp {
+    Compose,
+    Union,
+}
+
 pub fn knight_style_movement(xs: &[(i64, i64)]) -> HashSet<(i64, i64)> {
     let mut result = HashSet::new();
     for &(a, b) in xs {
@@ -13,50 +19,68 @@ pub fn knight_style_movement(xs: &[(i64, i64)]) -> HashSet<(i64, i64)> {
     result
 }
 
-pub fn parse_compound_move(s: &str) -> Result<Vec<(i64, i64)>, String> {
-    let parts: Vec<&str> = s.split('*').collect();
-    let mut moves = Vec::new();
-    for part in &parts {
-        let trimmed = part.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let pair: Vec<&str> = trimmed.split(',').collect();
-        if pair.len() != 2 {
-            return Err(format!("'{}' should be 'x,y'", trimmed));
-        }
-        let x = pair[0].trim().parse::<i64>()
-            .map_err(|_| format!("'{}' is not a valid integer", pair[0].trim()))?;
-        let y = pair[1].trim().parse::<i64>()
-            .map_err(|_| format!("'{}' is not a valid integer", pair[1].trim()))?;
-        moves.push((x, y));
+fn parse_xy(s: &str) -> Result<(i64, i64), String> {
+    let trimmed = s.trim();
+    let pair: Vec<&str> = trimmed.split(',').collect();
+    if pair.len() != 2 {
+        return Err(format!("'{}' should be 'x,y'", trimmed));
     }
-    if moves.is_empty() {
-        return Err("At least one sub-move required (e.g. '1,2')".to_string());
-    }
-    Ok(moves)
+    let x = pair[0].trim().parse::<i64>()
+        .map_err(|_| format!("'{}' is not a valid integer", pair[0].trim()))?;
+    let y = pair[1].trim().parse::<i64>()
+        .map_err(|_| format!("'{}' is not a valid integer", pair[1].trim()))?;
+    Ok((x, y))
 }
 
-pub fn compound_movement(sub_moves: &[(i64, i64)]) -> HashSet<(i64, i64)> {
-    if sub_moves.is_empty() {
+pub fn parse_compound_move(s: &str) -> Result<Vec<(TermOp, (i64, i64))>, String> {
+    let mut terms = Vec::new();
+    let mut current_op = TermOp::Compose;
+    let mut term_start = 0;
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i] == b'+' || bytes[i] == b'*' {
+            let term_str = &s[term_start..i];
+            if !term_str.trim().is_empty() {
+                terms.push((current_op, parse_xy(term_str)?));
+            }
+            current_op = if bytes[i] == b'+' { TermOp::Union } else { TermOp::Compose };
+            term_start = i + 1;
+        }
+    }
+    let last = &s[term_start..];
+    if !last.trim().is_empty() {
+        terms.push((current_op, parse_xy(last)?));
+    }
+    if terms.is_empty() {
+        return Err("At least one sub-move required (e.g. '1,2')".to_string());
+    }
+    Ok(terms)
+}
+
+fn expand_one(a: i64, b: i64) -> HashSet<(i64, i64)> {
+    let mut s = HashSet::new();
+    for &s1 in &[1i64, -1] {
+        for &s2 in &[1i64, -1] {
+            s.insert((s1 * a, s2 * b));
+            s.insert((s1 * b, s2 * a));
+        }
+    }
+    s
+}
+
+pub fn compound_movement(terms: &[(TermOp, (i64, i64))]) -> HashSet<(i64, i64)> {
+    if terms.is_empty() {
         return HashSet::new();
     }
-    let expand_one = |(a, b): (i64, i64)| -> HashSet<(i64, i64)> {
-        let mut s = HashSet::new();
-        for &s1 in &[1i64, -1] {
-            for &s2 in &[1i64, -1] {
-                s.insert((s1 * a, s2 * b));
-                s.insert((s1 * b, s2 * a));
-            }
-        }
-        s
-    };
-    let mut result = expand_one(sub_moves[0]);
-    for &mv in &sub_moves[1..] {
-        let next = expand_one(mv);
-        result = result.iter()
-            .flat_map(|&(x1, y1)| next.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
-            .collect();
+    let mut result = expand_one(terms[0].1.0, terms[0].1.1);
+    for &(op, (a, b)) in &terms[1..] {
+        let next = expand_one(a, b);
+        result = match op {
+            TermOp::Compose => result.iter()
+                .flat_map(|&(x1, y1)| next.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
+                .collect(),
+            TermOp::Union => result.union(&next).copied().collect(),
+        };
     }
     result
 }
@@ -202,5 +226,75 @@ mod tests {
             let (x, y) = index_to_coord(n);
             assert_eq!(n, coord_to_index(x, y), "roundtrip failed for n={n}");
         }
+    }
+
+    #[test]
+    fn test_parse_plus_operator() {
+        let terms = parse_compound_move("0,1+1,1").unwrap();
+        assert_eq!(terms.len(), 2);
+        assert_eq!(terms[0], (TermOp::Compose, (0, 1)));
+        assert_eq!(terms[1], (TermOp::Union, (1, 1)));
+    }
+
+    #[test]
+    fn test_parse_star_operator_unchanged() {
+        let terms = parse_compound_move("1,2*2,3").unwrap();
+        assert_eq!(terms.len(), 2);
+        assert_eq!(terms[0], (TermOp::Compose, (1, 2)));
+        assert_eq!(terms[1], (TermOp::Compose, (2, 3)));
+    }
+
+    #[test]
+    fn test_parse_mixed_operators() {
+        let terms = parse_compound_move("1,2+0,1*1,1").unwrap();
+        assert_eq!(terms.len(), 3);
+        assert_eq!(terms[0], (TermOp::Compose, (1, 2)));
+        assert_eq!(terms[1], (TermOp::Union, (0, 1)));
+        assert_eq!(terms[2], (TermOp::Compose, (1, 1)));
+    }
+
+    #[test]
+    fn test_union_king_move() {
+        // 0,1 (orthogonals) + 1,1 (diagonals) = all 8 surrounding squares (king's move)
+        let terms = parse_compound_move("0,1+1,1").unwrap();
+        let squares = compound_movement(&terms);
+        let expected: HashSet<(i64, i64)> = [
+            (0, 1), (0, -1), (1, 0), (-1, 0),
+            (1, 1), (1, -1), (-1, 1), (-1, -1),
+        ].iter().copied().collect();
+        assert_eq!(squares, expected);
+    }
+
+    #[test]
+    fn test_compose_unchanged() {
+        // Single-term compose should give the same result as before
+        let terms = parse_compound_move("1,2").unwrap();
+        let squares = compound_movement(&terms);
+        let expected: HashSet<(i64, i64)> = [
+            (1, 2), (1, -2), (-1, 2), (-1, -2),
+            (2, 1), (2, -1), (-2, 1), (-2, -1),
+        ].iter().copied().collect();
+        assert_eq!(squares, expected);
+    }
+
+    #[test]
+    fn test_mixed_left_to_right() {
+        // "0,1+0,1" should just be the orthogonal set (union with itself)
+        let terms = parse_compound_move("0,1+0,1").unwrap();
+        let squares = compound_movement(&terms);
+        let expected: HashSet<(i64, i64)> = [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().copied().collect();
+        assert_eq!(squares, expected);
+
+        // "0,1*1,1": compose orthogonals with diagonals = 8 squares offset by (1,1) from each orthogonal
+        let terms2 = parse_compound_move("0,1*1,1").unwrap();
+        let squares2 = compound_movement(&terms2);
+        // (0,1)+(1,1)=(1,2), (0,1)+(1,-1)=(1,0), (0,1)+(-1,1)=(-1,2), (0,1)+(-1,-1)=(-1,0) etc.
+        let expected2: HashSet<(i64, i64)> = [
+            (1, 2), (1, 0), (-1, 2), (-1, 0),
+            (1, -2), (1, 0), (-1, -2), (-1, 0),
+            (2, 1), (0, 1), (2, -1), (0, -1),
+            (-2, 1), (0, 1), (-2, -1), (0, -1),
+        ].iter().copied().collect();
+        assert_eq!(squares2, expected2);
     }
 }

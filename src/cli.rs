@@ -17,9 +17,9 @@ struct Args {
     #[arg(short, long, default_value_t = 2)]
     players: usize,
 
-    /// Movement shape, e.g. "1,2" or "2,1*3,3" for compound. Can be specified multiple times for different players.
+    /// Movement shape, e.g. "1,2", "2,1*3,3" (chain), "0,1+1,1" (union). Can be specified multiple times for different players.
     #[arg(short = 'm', long = "move", value_parser = parse_compound_move)]
-    moves: Vec<Vec<(i64, i64)>>,
+    moves: Vec<Vec<(TermOp, (i64, i64))>>,
 
     /// Output file path
     #[arg(short, long, default_value = "output.png")]
@@ -29,8 +29,8 @@ struct Args {
 fn main() {
     let args = Args::parse();
 
-    let moves: Vec<Vec<(i64, i64)>> = if args.moves.is_empty() {
-        vec![vec![(1, 2)]; args.players]
+    let moves: Vec<Vec<(TermOp, (i64, i64))>> = if args.moves.is_empty() {
+        vec![vec![(TermOp::Compose, (1, 2))]; args.players]
     } else {
         (0..args.players)
             .map(|i| args.moves[i.min(args.moves.len() - 1)].clone())

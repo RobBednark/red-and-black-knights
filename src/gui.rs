@@ -22,7 +22,7 @@ struct SharedState {
 
 struct SimConfig {
     num_players: usize,
-    movements: Vec<Vec<(i64, i64)>>,
+    movements: Vec<Vec<(TermOp, (i64, i64))>>,
     colors: Vec<(u8, u8, u8)>,
     ignored_threats: Vec<u64>,
 }
@@ -343,7 +343,7 @@ impl App {
             target_tps: Arc::new(AtomicU32::new(10)),
             config: Arc::new(Mutex::new(SimConfig {
                 num_players: 2,
-                movements: vec![vec![(1, 2)]; 2],
+                movements: vec![vec![(TermOp::Compose, (1, 2))]; 2],
                 colors: (0..2).map(|i| DEFAULT_COLORS[i % DEFAULT_COLORS.len()]).collect(),
                 ignored_threats: (0..2).map(|i| 1u64 << i).collect(),
             })),
@@ -549,7 +549,7 @@ impl eframe::App for App {
                             let mut cfg = self.ctrl.config.lock().unwrap();
                             cfg.num_players = n;
                             cfg.movements = self.ui_move_texts.iter()
-                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(1, 2)]))
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, (1, 2))]))
                                 .collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
@@ -572,7 +572,7 @@ impl eframe::App for App {
                             let mut cfg = self.ctrl.config.lock().unwrap();
                             cfg.num_players = n;
                             cfg.movements = self.ui_move_texts.iter()
-                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(1, 2)]))
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, (1, 2))]))
                                 .collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
