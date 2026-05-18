@@ -14,7 +14,7 @@ pub fn knight_style_movement(xs: &[(i64, i64)]) -> HashSet<(i64, i64)> {
 }
 
 pub fn parse_compound_move(s: &str) -> Result<Vec<(i64, i64)>, String> {
-    let parts: Vec<&str> = s.split('+').collect();
+    let parts: Vec<&str> = s.split('*').collect();
     let mut moves = Vec::new();
     for part in &parts {
         let trimmed = part.trim();

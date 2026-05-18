@@ -17,7 +17,7 @@ struct Args {
     #[arg(short, long, default_value_t = 2)]
     players: usize,
 
-    /// Movement shape, e.g. "1,2" or "2,1+3,3" for compound. Can be specified multiple times for different players.
+    /// Movement shape, e.g. "1,2" or "2,1*3,3" for compound. Can be specified multiple times for different players.
     #[arg(short = 'm', long = "move", value_parser = parse_compound_move)]
     moves: Vec<Vec<(i64, i64)>>,
 

@@ -881,7 +881,7 @@ impl eframe::App for App {
                 ui.heading("Players");
                 ui.label("Each player has a color and a compound move formula.");
                 ui.label("A single sub-move like '1,2' is a chess knight; '1,3' is a camel; '2,2' is an alfil.");
-                ui.label("Chain sub-moves with '+' for compound moves: '2,1+3,3' attacks all squares reachable by first a (2,1) then a (3,3) step (with 8-fold symmetry applied to each).");
+                ui.label("Chain sub-moves with '*' for compound moves: '2,1*3,3' attacks all squares reachable by first a (2,1) then a (3,3) step (with 8-fold symmetry applied to each).");
                 ui.label("Scroll the wheel over a player's preview grid to zoom in or out.");
                 ui.label("Follow: Lock the camera to track a player's latest piece.");
                 ui.add_space(8.0);
