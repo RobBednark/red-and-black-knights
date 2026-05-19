@@ -300,7 +300,6 @@ struct App {
     ui_steps_power: i32,
     sim_started: bool,
     warning_accepted: bool,
-    reset_confirm: bool,
     show_help: bool,
     fps: f32,
 }
@@ -370,7 +369,6 @@ impl App {
             ui_steps_power: 2,
             sim_started: false,
             warning_accepted: false,
-            reset_confirm: false,
             show_help: false,
             fps: 0.0,
         }
@@ -523,7 +521,6 @@ impl eframe::App for App {
         let is_running = self.ctrl.running.load(Ordering::Relaxed);
 
         // Controls window
-        let mut any_clicked = false;
         egui::Window::new("Controls")
             .default_size(egui::vec2(400.0, 400.0))
             .show(ctx, |ui| {
@@ -538,11 +535,9 @@ impl eframe::App for App {
                         if is_running {
                             if ui.button("Pause").clicked() {
                                 self.ctrl.running.store(false, Ordering::Relaxed);
-                                any_clicked = true;
                             }
                         } else if ui.button("Play").clicked() {
                             self.ctrl.running.store(true, Ordering::Relaxed);
-                            any_clicked = true;
                         }
                     } else {
                         if ui.add_enabled(all_valid, egui::Button::new("Start")).clicked() {
@@ -563,7 +558,6 @@ impl eframe::App for App {
                             self.ctrl.reset.store(true, Ordering::Release);
                             self.ctrl.running.store(true, Ordering::Relaxed);
                             self.sim_started = true;
-                            any_clicked = true;
                         }
                     }
 
@@ -587,19 +581,12 @@ impl eframe::App for App {
                             self.sim_started = true;
                         }
                         self.ctrl.step_once.store(true, Ordering::Relaxed);
-                        any_clicked = true;
                     }
 
-                    let reset_label = if self.reset_confirm { "Are you sure?" } else { "Reset" };
-                    if ui.button(reset_label).clicked() {
-                        if self.reset_confirm {
-                            self.ctrl.running.store(false, Ordering::Relaxed);
-                            self.ctrl.reset.store(true, Ordering::Release);
-                            self.sim_started = false;
-                            self.reset_confirm = false;
-                        } else {
-                            self.reset_confirm = true;
-                        }
+                    if ui.button("Reset").clicked() {
+                        self.ctrl.running.store(false, Ordering::Relaxed);
+                        self.ctrl.reset.store(true, Ordering::Release);
+                        self.sim_started = false;
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -631,11 +618,9 @@ impl eframe::App for App {
                         self.zoom = 1.0;
                         self.offset = egui::Vec2::ZERO;
                         self.following = None;
-                        any_clicked = true;
                     }
                     if ui.button("Save Image").clicked() {
                         save_board_image(&self.ctrl);
-                        any_clicked = true;
                     }
                 });
 
@@ -705,7 +690,6 @@ impl eframe::App for App {
                                 } else {
                                     self.following = Some(i);
                                 }
-                                any_clicked = true;
                             }
 
                             if i < positions.len() {
@@ -860,10 +844,6 @@ impl eframe::App for App {
                     });
                 });
             });
-
-        if any_clicked {
-            self.reset_confirm = false;
-        }
 
         // Help window
         egui::Window::new("Help")
