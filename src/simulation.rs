@@ -6,6 +6,12 @@ pub enum TermOp {
     Union,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum MoveTerm {
+    KnightStyle(i64, i64),
+    Exact(i64, i64),
+}
+
 pub fn knight_style_movement(xs: &[(i64, i64)]) -> HashSet<(i64, i64)> {
     let mut result = HashSet::new();
     for &(a, b) in xs {
@@ -32,7 +38,18 @@ fn parse_xy(s: &str) -> Result<(i64, i64), String> {
     Ok((x, y))
 }
 
-pub fn parse_compound_move(s: &str) -> Result<Vec<(TermOp, (i64, i64))>, String> {
+fn parse_move_term(s: &str) -> Result<MoveTerm, String> {
+    let trimmed = s.trim();
+    if let Some(rest) = trimmed.strip_prefix('@') {
+        let (x, y) = parse_xy(rest)?;
+        Ok(MoveTerm::Exact(x, y))
+    } else {
+        let (x, y) = parse_xy(trimmed)?;
+        Ok(MoveTerm::KnightStyle(x, y))
+    }
+}
+
+pub fn parse_compound_move(s: &str) -> Result<Vec<(TermOp, MoveTerm)>, String> {
     let mut terms = Vec::new();
     let mut current_op = TermOp::Compose;
     let mut term_start = 0;
@@ -41,7 +58,7 @@ pub fn parse_compound_move(s: &str) -> Result<Vec<(TermOp, (i64, i64))>, String>
         if bytes[i] == b'+' || bytes[i] == b'*' {
             let term_str = &s[term_start..i];
             if !term_str.trim().is_empty() {
-                terms.push((current_op, parse_xy(term_str)?));
+                terms.push((current_op, parse_move_term(term_str)?));
             }
             current_op = if bytes[i] == b'+' { TermOp::Union } else { TermOp::Compose };
             term_start = i + 1;
@@ -49,32 +66,41 @@ pub fn parse_compound_move(s: &str) -> Result<Vec<(TermOp, (i64, i64))>, String>
     }
     let last = &s[term_start..];
     if !last.trim().is_empty() {
-        terms.push((current_op, parse_xy(last)?));
+        terms.push((current_op, parse_move_term(last)?));
     }
     if terms.is_empty() {
-        return Err("At least one sub-move required (e.g. '1,2')".to_string());
+        return Err("At least one sub-move required (e.g. '1,2' or '@3,1')".to_string());
     }
     Ok(terms)
 }
 
-fn expand_one(a: i64, b: i64) -> HashSet<(i64, i64)> {
-    let mut s = HashSet::new();
-    for &s1 in &[1i64, -1] {
-        for &s2 in &[1i64, -1] {
-            s.insert((s1 * a, s2 * b));
-            s.insert((s1 * b, s2 * a));
+fn expand_term(term: &MoveTerm) -> HashSet<(i64, i64)> {
+    match term {
+        MoveTerm::KnightStyle(a, b) => {
+            let mut s = HashSet::new();
+            for &s1 in &[1i64, -1] {
+                for &s2 in &[1i64, -1] {
+                    s.insert((s1 * a, s2 * b));
+                    s.insert((s1 * b, s2 * a));
+                }
+            }
+            s
+        }
+        MoveTerm::Exact(dx, dy) => {
+            let mut s = HashSet::new();
+            s.insert((*dx, *dy));
+            s
         }
     }
-    s
 }
 
-pub fn compound_movement(terms: &[(TermOp, (i64, i64))]) -> HashSet<(i64, i64)> {
+pub fn compound_movement(terms: &[(TermOp, MoveTerm)]) -> HashSet<(i64, i64)> {
     if terms.is_empty() {
         return HashSet::new();
     }
-    let mut result = expand_one(terms[0].1.0, terms[0].1.1);
-    for &(op, (a, b)) in &terms[1..] {
-        let next = expand_one(a, b);
+    let mut result = expand_term(&terms[0].1);
+    for (op, term) in &terms[1..] {
+        let next = expand_term(term);
         result = match op {
             TermOp::Compose => result.iter()
                 .flat_map(|&(x1, y1)| next.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
@@ -83,6 +109,47 @@ pub fn compound_movement(terms: &[(TermOp, (i64, i64))]) -> HashSet<(i64, i64)> 
         };
     }
     result
+}
+
+pub fn compound_movement_with_exact(terms: &[(TermOp, MoveTerm)]) -> (HashSet<(i64, i64)>, HashSet<(i64, i64)>) {
+    if terms.is_empty() {
+        return (HashSet::new(), HashSet::new());
+    }
+
+    let exact_set = |term: &MoveTerm| -> HashSet<(i64, i64)> {
+        match term {
+            MoveTerm::Exact(dx, dy) => { let mut s = HashSet::new(); s.insert((*dx, *dy)); s }
+            MoveTerm::KnightStyle(_, _) => HashSet::new(),
+        }
+    };
+
+    let mut result_all = expand_term(&terms[0].1);
+    let mut result_exact = exact_set(&terms[0].1);
+
+    for (op, term) in &terms[1..] {
+        let next_all = expand_term(term);
+        let next_exact = exact_set(term);
+        match op {
+            TermOp::Union => {
+                result_all = result_all.union(&next_all).copied().collect();
+                result_exact = result_exact.union(&next_exact).copied().collect();
+            }
+            TermOp::Compose => {
+                let new_all: HashSet<(i64, i64)> = result_all.iter()
+                    .flat_map(|&(x1, y1)| next_all.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
+                    .collect();
+                let exact_from_left: HashSet<(i64, i64)> = result_exact.iter()
+                    .flat_map(|&(x1, y1)| next_all.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
+                    .collect();
+                let exact_from_right: HashSet<(i64, i64)> = result_all.iter()
+                    .flat_map(|&(x1, y1)| next_exact.iter().map(move |&(x2, y2)| (x1 + x2, y1 + y2)))
+                    .collect();
+                result_exact = exact_from_left.union(&exact_from_right).copied().collect();
+                result_all = new_all;
+            }
+        }
+    }
+    (result_all, result_exact)
 }
 
 pub fn oklch_to_rgb(l: f64, c: f64, h_deg: f64) -> (u8, u8, u8) {
@@ -232,25 +299,123 @@ mod tests {
     fn test_parse_plus_operator() {
         let terms = parse_compound_move("0,1+1,1").unwrap();
         assert_eq!(terms.len(), 2);
-        assert_eq!(terms[0], (TermOp::Compose, (0, 1)));
-        assert_eq!(terms[1], (TermOp::Union, (1, 1)));
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::KnightStyle(0, 1)));
+        assert_eq!(terms[1], (TermOp::Union, MoveTerm::KnightStyle(1, 1)));
     }
 
     #[test]
     fn test_parse_star_operator_unchanged() {
         let terms = parse_compound_move("1,2*2,3").unwrap();
         assert_eq!(terms.len(), 2);
-        assert_eq!(terms[0], (TermOp::Compose, (1, 2)));
-        assert_eq!(terms[1], (TermOp::Compose, (2, 3)));
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::KnightStyle(1, 2)));
+        assert_eq!(terms[1], (TermOp::Compose, MoveTerm::KnightStyle(2, 3)));
     }
 
     #[test]
     fn test_parse_mixed_operators() {
         let terms = parse_compound_move("1,2+0,1*1,1").unwrap();
         assert_eq!(terms.len(), 3);
-        assert_eq!(terms[0], (TermOp::Compose, (1, 2)));
-        assert_eq!(terms[1], (TermOp::Union, (0, 1)));
-        assert_eq!(terms[2], (TermOp::Compose, (1, 1)));
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::KnightStyle(1, 2)));
+        assert_eq!(terms[1], (TermOp::Union, MoveTerm::KnightStyle(0, 1)));
+        assert_eq!(terms[2], (TermOp::Compose, MoveTerm::KnightStyle(1, 1)));
+    }
+
+    #[test]
+    fn test_parse_exact_move() {
+        let terms = parse_compound_move("@3,1").unwrap();
+        assert_eq!(terms.len(), 1);
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::Exact(3, 1)));
+    }
+
+    #[test]
+    fn test_parse_exact_negative() {
+        let terms = parse_compound_move("@-2,3").unwrap();
+        assert_eq!(terms.len(), 1);
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::Exact(-2, 3)));
+    }
+
+    #[test]
+    fn test_parse_exact_zero() {
+        let terms = parse_compound_move("@0,0").unwrap();
+        assert_eq!(terms.len(), 1);
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::Exact(0, 0)));
+    }
+
+    #[test]
+    fn test_parse_exact_in_union() {
+        let terms = parse_compound_move("@3,1+1,2").unwrap();
+        assert_eq!(terms.len(), 2);
+        assert_eq!(terms[0], (TermOp::Compose, MoveTerm::Exact(3, 1)));
+        assert_eq!(terms[1], (TermOp::Union, MoveTerm::KnightStyle(1, 2)));
+    }
+
+    #[test]
+    fn test_exact_single_square() {
+        let terms = parse_compound_move("@3,1").unwrap();
+        let squares = compound_movement(&terms);
+        assert_eq!(squares.len(), 1);
+        assert!(squares.contains(&(3, 1)));
+    }
+
+    #[test]
+    fn test_exact_zero_square() {
+        let terms = parse_compound_move("@0,0").unwrap();
+        let squares = compound_movement(&terms);
+        assert_eq!(squares.len(), 1);
+        assert!(squares.contains(&(0, 0)));
+    }
+
+    #[test]
+    fn test_exact_union_knight() {
+        let terms = parse_compound_move("@3,1+1,2").unwrap();
+        let squares = compound_movement(&terms);
+        // 8 knight squares + (3,1) = 9 total (3,1 is not a knight square)
+        assert_eq!(squares.len(), 9);
+        assert!(squares.contains(&(3, 1)));
+        assert!(squares.contains(&(1, 2)));
+        assert!(squares.contains(&(-1, 2)));
+    }
+
+    #[test]
+    fn test_knight_compose_exact() {
+        // 1,2 knight (8 squares) composed with @1,0 (single offset) = 8 squares each shifted by (1,0)
+        // Knight squares: (1,2),(1,-2),(-1,2),(-1,-2),(2,1),(2,-1),(-2,1),(-2,-1)
+        // Each shifted +1 in x: (2,2),(2,-2),(0,2),(0,-2),(3,1),(3,-1),(-1,1),(-1,-1)
+        let terms = parse_compound_move("1,2*@1,0").unwrap();
+        let squares = compound_movement(&terms);
+        let expected: HashSet<(i64, i64)> = [
+            (2, 2), (2, -2), (0, 2), (0, -2),
+            (3, 1), (3, -1), (-1, 1), (-1, -1),
+        ].iter().copied().collect();
+        assert_eq!(squares, expected);
+    }
+
+    #[test]
+    fn test_compound_movement_with_exact_single() {
+        let terms = parse_compound_move("@3,1").unwrap();
+        let (all, exact) = compound_movement_with_exact(&terms);
+        assert_eq!(all.len(), 1);
+        assert!(all.contains(&(3, 1)));
+        assert_eq!(exact.len(), 1);
+        assert!(exact.contains(&(3, 1)));
+    }
+
+    #[test]
+    fn test_compound_movement_with_exact_union() {
+        let terms = parse_compound_move("@3,1+1,2").unwrap();
+        let (all, exact) = compound_movement_with_exact(&terms);
+        assert_eq!(all.len(), 9);
+        assert_eq!(exact.len(), 1);
+        assert!(exact.contains(&(3, 1)));
+        assert!(!exact.contains(&(1, 2)));
+    }
+
+    #[test]
+    fn test_compound_movement_with_exact_knight_only() {
+        let terms = parse_compound_move("1,2").unwrap();
+        let (all, exact) = compound_movement_with_exact(&terms);
+        assert_eq!(all.len(), 8);
+        assert!(exact.is_empty());
     }
 
     #[test]

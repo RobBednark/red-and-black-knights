@@ -17,9 +17,12 @@ struct Args {
     #[arg(short, long, default_value_t = 2)]
     players: usize,
 
-    /// Movement shape, e.g. "1,2", "2,1*3,3" (chain), "0,1+1,1" (union). Can be specified multiple times for different players.
+    /// Movement shape. Knight-style "dx,dy" expands to all 8 symmetric variants (e.g. "1,2").
+    /// Prefix with "@" for an exact single square without expansion (e.g. "@3,1", "@-2,3").
+    /// Combine with "+" (union) or "*" (compose): "1,2+@3,1", "0,1*1,1".
+    /// Can be specified multiple times for different players.
     #[arg(short = 'm', long = "move", value_parser = parse_compound_move)]
-    moves: Vec<Vec<(TermOp, (i64, i64))>>,
+    moves: Vec<Vec<(TermOp, MoveTerm)>>,
 
     /// Output file path
     #[arg(short, long, default_value = "output.png")]
@@ -29,8 +32,8 @@ struct Args {
 fn main() {
     let args = Args::parse();
 
-    let moves: Vec<Vec<(TermOp, (i64, i64))>> = if args.moves.is_empty() {
-        vec![vec![(TermOp::Compose, (1, 2))]; args.players]
+    let moves: Vec<Vec<(TermOp, MoveTerm)>> = if args.moves.is_empty() {
+        vec![vec![(TermOp::Compose, MoveTerm::KnightStyle(1, 2))]; args.players]
     } else {
         (0..args.players)
             .map(|i| args.moves[i.min(args.moves.len() - 1)].clone())

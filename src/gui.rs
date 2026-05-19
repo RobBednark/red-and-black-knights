@@ -22,7 +22,7 @@ struct SharedState {
 
 struct SimConfig {
     num_players: usize,
-    movements: Vec<Vec<(TermOp, (i64, i64))>>,
+    movements: Vec<Vec<(TermOp, MoveTerm)>>,
     colors: Vec<(u8, u8, u8)>,
     ignored_threats: Vec<u64>,
 }
@@ -343,7 +343,7 @@ impl App {
             target_tps: Arc::new(AtomicU32::new(10)),
             config: Arc::new(Mutex::new(SimConfig {
                 num_players: 2,
-                movements: vec![vec![(TermOp::Compose, (1, 2))]; 2],
+                movements: vec![vec![(TermOp::Compose, MoveTerm::KnightStyle(1, 2))]; 2],
                 colors: (0..2).map(|i| DEFAULT_COLORS[i % DEFAULT_COLORS.len()]).collect(),
                 ignored_threats: (0..2).map(|i| 1u64 << i).collect(),
             })),
@@ -549,7 +549,7 @@ impl eframe::App for App {
                             let mut cfg = self.ctrl.config.lock().unwrap();
                             cfg.num_players = n;
                             cfg.movements = self.ui_move_texts.iter()
-                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, (1, 2))]))
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, MoveTerm::KnightStyle(1, 2))]))
                                 .collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
@@ -572,7 +572,7 @@ impl eframe::App for App {
                             let mut cfg = self.ctrl.config.lock().unwrap();
                             cfg.num_players = n;
                             cfg.movements = self.ui_move_texts.iter()
-                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, (1, 2))]))
+                                .map(|t| parse_compound_move(t).unwrap_or_else(|_| vec![(TermOp::Compose, MoveTerm::KnightStyle(1, 2))]))
                                 .collect();
                             cfg.colors = self.ui_colors.iter()
                                 .map(|c| ((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8))
@@ -681,9 +681,11 @@ impl eframe::App for App {
                                     egui::TextEdit::singleline(&mut self.ui_move_texts[i])
                                         .desired_width(120.0)
                                 );
+                                let resp_rect = resp.rect;
+                                resp.on_hover_text("Knight-style: dx,dy expands to 8 symmetric variants (e.g. \"1,2\").\nExact single square: @dx,dy (e.g. \"@3,1\", \"@-2,3\").\nCombine with + (union) or * (compose): \"1,2+@3,1\".");
                                 if has_error {
                                     ui.painter().rect_stroke(
-                                        resp.rect,
+                                        resp_rect,
                                         2.0,
                                         egui::Stroke::new(2.0, egui::Color32::RED),
                                         egui::StrokeKind::Outside,
@@ -717,9 +719,9 @@ impl eframe::App for App {
                         }
 
                         // Attack pattern preview
-                        let movement = match parse_result {
-                            Ok(ref sub_moves) => compound_movement(sub_moves),
-                            Err(_) => std::collections::HashSet::new(),
+                        let (movement, exact_squares) = match parse_result {
+                            Ok(ref sub_moves) => compound_movement_with_exact(sub_moves),
+                            Err(_) => (std::collections::HashSet::new(), std::collections::HashSet::new()),
                         };
                         let zoom = self.ui_move_zoom[i];
                         let preview_size = 120.0f32;
@@ -784,6 +786,15 @@ impl eframe::App for App {
                             let dot_pos = egui::pos2(sx, sy);
                             if preview_rect.contains(dot_pos) {
                                 painter.circle_filled(dot_pos, dot_radius, player_color);
+                                if exact_squares.contains(&(dx, dy)) {
+                                    painter.text(
+                                        dot_pos,
+                                        egui::Align2::CENTER_CENTER,
+                                        "@",
+                                        egui::FontId::proportional((zoom * 0.6).clamp(5.0, 14.0)),
+                                        egui::Color32::WHITE,
+                                    );
+                                }
                             }
                         }
                         painter.circle_filled(center, dot_radius * 1.3, egui::Color32::WHITE);
@@ -880,9 +891,11 @@ impl eframe::App for App {
 
                 ui.heading("Players");
                 ui.label("Each player has a color and a compound move formula.");
-                ui.label("A single sub-move like '1,2' is a chess knight; '1,3' is a camel; '2,2' is an alfil.");
+                ui.label("A single sub-move like '1,2' is a chess knight; '1,3' is a camel; '2,2' is an alfil. Each expands to all 8 symmetric variants.");
+                ui.label("Use '+' to combine sub-moves: '0,1+1,1' is the union of orthogonal and diagonal steps (a king).");
                 ui.label("Chain sub-moves with '*' for compound moves: '2,1*3,3' attacks all squares reachable by first a (2,1) then a (3,3) step (with 8-fold symmetry applied to each).");
-                ui.label("Scroll the wheel over a player's preview grid to zoom in or out.");
+                ui.label("Prefix a sub-move with '@' to specify an exact single square without symmetry expansion: '@3,1' attacks only the square 3 right and 1 up; '@-2,3' attacks only 2 left and 3 up. Contrast with '3,1' which expands to all 8 symmetric variants. '@' sub-moves can be combined with '+' and '*' like any other sub-move.");
+                ui.label("Scroll the wheel over a player's preview grid to zoom in or out. Exact squares are marked with '@' in the preview.");
                 ui.label("Follow: Lock the camera to track a player's latest piece.");
                 ui.add_space(8.0);
 
